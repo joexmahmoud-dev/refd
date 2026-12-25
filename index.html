@@ -356,6 +356,18 @@
  .a-kpis{gap:7px}
 }
 
+.a-formgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.a-labels{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.a-label{display:flex;gap:10px;border:1px dashed #c9d6e2;border-radius:12px;padding:10px;background:#fff;align-items:center}
+.a-label-qr{width:62px;height:62px;flex-shrink:0;background:repeating-conic-gradient(#172943 0% 25%,#fff 0% 50%) 50%/8px 8px;border:4px solid #fff;outline:1px solid #e7edf3}
+.a-label-txt b{font-size:10px;display:block}
+.a-label-txt small{display:block;font-size:9px;color:var(--muted);direction:ltr;text-align:right}
+.a-label-txt span{display:block;font-size:8px;color:#9aa6b6;margin-top:2px}
+@media(max-width:1023px){
+ .a-formgrid{grid-template-columns:1fr}
+ .a-labels{grid-template-columns:1fr}
+}
+
 </style></head>
 <body>
 <div class="shell">
@@ -1114,17 +1126,7 @@ if(innerWidth>=1024){initCharts()}else{requestAnimationFrame(function(){setTimeo
   A.setPage = function (page) {
     if (typeof window.go === 'function') window.go(page);
   };
-  A.setTab = function (page, tab) {
-    if (tab) A.tab[page] = tab;
-    const host = $('#app-' + page);
-    const legacy = $('#legacy-' + page);
-    const tabs = $('#tabs-' + page);
-    if (!host) return;
-    const isApp = A.tab[page] !== 'legacy';
-    host.style.display = isApp ? '' : 'none';
-    if (legacy) legacy.style.display = isApp ? 'none' : '';
-    if (tabs) $$('button', tabs).forEach((b) => b.classList.toggle('active', b.dataset.tab === (isApp ? 'app' : 'legacy')));
-  };
+  A.hostId = (page, tab) => 'app-' + page + (tab === 'app' ? '' : '-' + tab);
 
   A.wrapTables = function (root) {
     $$('table.table', root || document).forEach((t) => {
@@ -1137,14 +1139,34 @@ if(innerWidth>=1024){initCharts()}else{requestAnimationFrame(function(){setTimeo
       }
     });
   };
+
+  A.setTab = function (page, tab) {
+    if (tab) {
+      if (A.tab[page] !== tab) { A.tab[page] = tab; A.renderTab(page); return; }
+      A.tab[page] = tab;
+    }
+    const sec = document.getElementById(page);
+    if (!sec) return;
+    const active = A.tab[page] || 'app';
+    $$('.appview', sec).forEach((h) => { h.style.display = h.dataset.tab === active ? '' : 'none'; });
+    const legacy = document.getElementById('legacy-' + page);
+    if (legacy) legacy.style.display = active === 'legacy' ? '' : 'none';
+    const bar = document.getElementById('tabs-' + page);
+    if (bar) $$('button', bar).forEach((b) => b.classList.toggle('active', b.dataset.tab === active));
+  };
+
+  A.renderTab = function (page) {
+    const active = A.tab[page] || 'app';
+    if (active === 'legacy') { A.setTab(page); return; }
+    const host = document.getElementById(A.hostId(page, active));
+    const fn = A.views[page + (active === 'app' ? '' : ':' + active)];
+    if (host && fn) { host.innerHTML = fn(); A.wrapTables(host); }
+    A.setTab(page);
+  };
+
   A.renderPage = function (page) {
     A.page = page;
-    const host = $('#app-' + page);
-    if (!host) return;
-    const fn = A.views[page];
-    if (fn) host.innerHTML = fn();
-    A.wrapTables(host);
-    A.setTab(page);
+    A.renderTab(page);
   };
 
   /* ---------- overlays ---------- */
@@ -1176,36 +1198,39 @@ if(innerWidth>=1024){initCharts()}else{requestAnimationFrame(function(){setTimeo
   /* ---------- init: sub-tabs + app views ---------- */
   function buildSection(page, tabs) {
     const sec = document.getElementById(page);
-    if (!sec || $('#app-' + page)) return;
+    if (!sec || document.getElementById('legacy-' + page)) return;
     const kids = Array.from(sec.children);
     const legacy = document.createElement('div');
     legacy.id = 'legacy-' + page;
     legacy.className = 'legacyview';
     kids.forEach((k) => legacy.appendChild(k));
     sec.appendChild(legacy);
-    const host = document.createElement('div');
-    host.id = 'app-' + page;
-    host.className = 'appview';
-    sec.appendChild(host);
-    if (tabs) {
+    tabs.filter((t) => t[0] !== 'legacy').forEach((t) => {
+      const host = document.createElement('div');
+      host.id = A.hostId(page, t[0]);
+      host.className = 'appview';
+      host.dataset.tab = t[0];
+      sec.appendChild(host);
+    });
+    if (tabs.length > 1) {
       const bar = document.createElement('div');
       bar.id = 'tabs-' + page;
       bar.className = 'a-tabs';
-      bar.innerHTML = '<button data-tab="app" class="active">' + tabs[0] + '</button><button data-tab="legacy">' + tabs[1] + '</button>';
+      bar.innerHTML = tabs.map((t, i) => '<button data-tab="' + t[0] + '" class="' + (i === 0 ? 'active' : '') + '">' + t[1] + '</button>').join('');
       sec.insertBefore(bar, legacy);
       bar.addEventListener('click', (e) => {
         const b = e.target.closest('button[data-tab]');
-        if (b) A.setTab(page, b.dataset.tab);
+        if (b) { A.tab[page] = b.dataset.tab; A.renderTab(page); }
       });
     }
   }
 
   function init() {
-    buildSection('assets', ['الهيكل الجامعي والأجهزة', 'سجل الأصول الكلاسيكي']);
-    buildSection('maintenance', ['لوحة الصيانة وسير العمل', 'السجل الكلاسيكي']);
-    buildSection('analytics', ['تحليلات الإدارة', 'الرسوم الكلاسيكية']);
-    buildSection('users', ['الفنيون والطلبات', 'المستخدمون']);
-    buildSection('qr', ['بوابة QR للزائر', 'النموذج السريع']);
+    buildSection('assets', [['app', 'الهيكل الجامعي والأجهزة'], ['qr', 'إدارة أكواد QR'], ['legacy', 'سجل الأصول الكلاسيكي']]);
+    buildSection('maintenance', [['app', 'لوحة الصيانة وسير العمل'], ['legacy', 'السجل الكلاسيكي']]);
+    buildSection('analytics', [['app', 'تحليلات الإدارة'], ['legacy', 'الرسوم الكلاسيكية']]);
+    buildSection('users', [['app', 'الفنيون والطلبات'], ['legacy', 'المستخدمون']]);
+    buildSection('qr', [['app', 'بوابة QR للزائر'], ['legacy', 'النموذج السريع']]);
     mountRoleChip();
     // overview: role panel on top, guide at the bottom
     const ov = document.getElementById('overview');
@@ -1550,7 +1575,7 @@ if(innerWidth>=1024){initCharts()}else{requestAnimationFrame(function(){setTimeo
   A.actions.device = (d) => A.openDevice(d.id);
 
   /* ---------- device page ---------- */
-  const DEV_TABS = [['info', 'معلومات الجهاز'], ['faults', 'سجل الأعطال'], ['repairs', 'سجل الإصلاحات'], ['timeline', 'التايم لاين'], ['qr', 'رمز QR']];
+  const DEV_TABS = [['info', 'معلومات الجهاز'], ['faults', 'سجل الأعطال'], ['repairs', 'سجل الإصلاحات'], ['decide', 'الإصلاح / الاستبدال'], ['timeline', 'التايم لاين'], ['qr', 'رمز QR']];
 
   A.openDevice = function (id, tab) {
     const d = DB.devMap[id];
@@ -1574,6 +1599,7 @@ if(innerWidth>=1024){initCharts()}else{requestAnimationFrame(function(){setTimeo
     if (cur === 'info') body = devInfo(d);
     if (cur === 'faults') body = devFaults(d);
     if (cur === 'repairs') body = devRepairs(d);
+    if (cur === 'decide') body = A.decideTab(d);
     if (cur === 'timeline') body = devTimeline(d);
     if (cur === 'qr') body = devQR(d);
     A.openOverlay('devPage', head + '<div class="a-page-body">' + tabs + body + '</div>');
@@ -1591,7 +1617,9 @@ if(innerWidth>=1024){initCharts()}else{requestAnimationFrame(function(){setTimeo
     return '<div class="a-cards2">' +
       '<div class="panel"><div class="panel-head"><div><h3>بيانات الجهاز</h3><p>هوية ثابتة مدى الحياة — لا تتغير عند النقل</p></div></div>' +
       kv([
-        ['Equipment ID', d.id], ['النوع', 'Computer — ' + d.typeAr], ['المعالج', d.specs.cpu], ['الذاكرة', d.specs.ram],
+        ['Equipment ID', d.id], ['النوع', (d.type || 'Computer') + ' — ' + d.typeAr], ['اسم الجهاز', d.name || '—'],
+        ['المصنع / الموديل', (d.manufacturer || '—') + ' / ' + (d.model || '—')], ['السيريال', d.serial || '—'],
+        ['المعالج', d.specs.cpu], ['الذاكرة', d.specs.ram],
         ['التخزين', d.specs.disk], ['نظام التشغيل', d.specs.os], ['المبنى', d.building], ['الدور', d.floor],
         ['المعمل', d.lab + ' (' + d.labFull + ')'], ['الحالة الحالية', DB.DEVICE_STATUS[d.status].ar],
         ['تاريخ التسجيل', DB.arDate(new Date(d.registered))], ['رمز QR', d.qr]
@@ -1637,6 +1665,7 @@ if(innerWidth>=1024){initCharts()}else{requestAnimationFrame(function(){setTimeo
     const ev = [];
     ev.push({ at: d.registered, t: 'تسجيل الجهاز في السجل المركزي', n: d.id + ' — ' + d.building + ' / ' + d.floor + ' / ' + d.lab });
     d.transfers.forEach((tr) => ev.push({ at: tr.at, t: 'نقل الجهاز', n: 'من ' + tr.from + ' إلى ' + tr.to + ' — بواسطة ' + tr.by + ' (الكود لم يتغيّر)' }));
+    (d.audit || []).forEach((a) => ev.push({ at: a.at, t: 'تعديل بيانات: ' + a.field, n: (a.from || '—') + ' ← ' + (a.to || '—') + (a.reason ? ' — ' + a.reason : '') + ' — ' + a.who }));
     d.tickets.forEach((t) => t.audit.forEach((a) => ev.push({ at: a.at, t: a.action, n: a.note + (a.who ? ' — ' + a.who : ''), ticket: t.id })));
     ev.sort((a, b) => new Date(b.at) - new Date(a.at));
     return '<div class="panel"><div class="panel-head"><div><h3>تايم لاين الجهاز</h3><p>' + ev.length + ' حدثًا — من التسجيل إلى آخر عملية</p></div></div>' +
@@ -2116,6 +2145,569 @@ if(innerWidth>=1024){initCharts()}else{requestAnimationFrame(function(){setTimeo
 
   A.actions.anaBuilding = (d) => { DB.state.ana.building = d.b || null; A.renderPage('analytics'); };
   A.actions.anaLab = (d) => { A.setPage('assets'); A.browse({ b: d.b, f: d.f, l: d.l }); };
+})();
+
+/* ===== رِفد — أكواد QR، التسجيل الأولي، وقرار الإصلاح/الاستبدال (بيانات) ===== */
+(function () {
+  'use strict';
+  const DB = window.DB;
+  const NOW = DB.NOW;
+  const day = 86400000;
+  const iso = (d) => new Date(d).toISOString();
+
+  DB.DEVICE_STATUS.replaced = { ar: 'مستبدل', cls: 's-info' };
+  DB.DEVICE_STATUS.retired = { ar: 'خارج السجل', cls: 's-bad' };
+
+  const MAKERS = [['Dell', 'OptiPlex 7010'], ['HP', 'ProDesk 400 G7'], ['Lenovo', 'ThinkCentre M70q'], ['Dell', 'Vostro 3020'], ['HP', 'EliteDesk 800 G6']];
+  DB.devices.forEach((d, i) => {
+    const m = MAKERS[i % MAKERS.length];
+    d.manufacturer = m[0];
+    d.model = m[1];
+    d.serial = 'SN' + (100000 + i * 37);
+    d.name = 'حاسب مكتبي ' + m[0];
+    d.notes = '';
+    d.registeredBy = 'قسم الصيانة';
+    d.audit = [];
+    d.replacedFrom = null;
+    d.replacedBy = null;
+  });
+
+  /* ---------------- أكواد QR ---------------- */
+  const QR_STATUS = {
+    generated: { ar: 'تم التوليد / غير مفعّل', cls: 's-info' },
+    pending: { ar: 'بانتظار التسجيل', cls: 's-warn' },
+    active: { ar: 'مفعّل / مرتبط بجهاز', cls: 's-good' },
+    disabled: { ar: 'معطّل', cls: 's-info' }
+  };
+
+  let codeSeq = 0;
+  const qrCodes = [];
+  function nextCode(building) {
+    codeSeq++;
+    return 'QR-' + building + '-' + String(codeSeq).padStart(4, '0');
+  }
+  let eqSeq = 480;
+  function nextEquipmentId() {
+    eqSeq++;
+    return 'UNI-PC-' + String(eqSeq).padStart(4, '0');
+  }
+
+  // active codes linked to the first 60 devices
+  DB.devices.slice(0, 60).forEach((d, i) => {
+    const code = nextCode(d.building);
+    d.qr = code;
+    qrCodes.push({
+      code: code, equipmentId: d.id, building: d.building, floor: d.floor, lab: d.lab,
+      status: 'active', deviceId: d.id, batch: 'BATCH-2026-01',
+      createdAt: iso(new Date(NOW - (60 - i) * day)), createdBy: 'إدارة مبنى ' + d.building,
+      activatedAt: d.registered, activatedBy: 'قسم الصيانة'
+    });
+  });
+  // unlinked codes in different states
+  const seeds = [
+    ['E1', 'generated', 6], ['E2', 'generated', 5],
+    ['E1', 'pending', 2], ['E2', 'pending', 1],
+    ['E1', 'disabled', 2], ['E2', 'disabled', 1]
+  ];
+  seeds.forEach(([b, st, n]) => {
+    for (let i = 0; i < n; i++) {
+      qrCodes.push({
+        code: nextCode(b), equipmentId: nextEquipmentId(), building: b, floor: '', lab: '',
+        status: st, deviceId: null, batch: 'BATCH-2026-02',
+        createdAt: iso(new Date(NOW - (3 + i) * day)), createdBy: 'إدارة مبنى ' + b,
+        activatedAt: null, activatedBy: null
+      });
+    }
+  });
+
+  /* ---------------- قرارات الاستبدال ---------------- */
+  const decisions = [];
+
+  /* ---------------- الصلاحيات الإضافية ---------------- */
+  const roleOf = () => DB.ROLES[DB.state.role];
+
+  function canQr(building) {
+    const r = roleOf();
+    if (r.key === 'uni') return true;
+    if (r.key === 'e1' || r.key === 'e2') return r.scope === building;
+    return false;
+  }
+  function canEditDevice(d) {
+    const r = roleOf();
+    if (r.key === 'uni') return true;
+    if (r.key === 'e1' || r.key === 'e2') return r.scope === d.building;
+    return false;
+  }
+  function canDecide(d) {
+    const r = roleOf();
+    if (r.key === 'uni') return true;
+    if (r.key === 'e1' || r.key === 'e2') return r.scope === d.building;
+    return false;
+  }
+  function canRegister(code) {
+    const r = roleOf();
+    if (r.key === 'uni' || r.key === 'maint') return true;
+    if (r.key === 'e1' || r.key === 'e2') return r.scope === code.building;
+    return false;
+  }
+
+  /* ---------------- توليد دفعة ---------------- */
+  function generateBatch(opts) {
+    const r = roleOf();
+    if (!canQr(opts.building)) return { error: 'غير مصرح بتوليد أكواد لمبنى آخر' };
+    const qty = Math.max(1, Math.min(60, Number(opts.qty) || 1));
+    const made = [];
+    for (let i = 0; i < qty; i++) {
+      const c = {
+        code: nextCode(opts.building), equipmentId: nextEquipmentId(), building: opts.building,
+        floor: opts.floor || '', lab: opts.lab || '', status: 'generated', deviceId: null,
+        batch: opts.batch || ('BATCH-' + new Date().getFullYear() + '-' + String(qrCodes.length + 1)),
+        createdAt: iso(new Date()), createdBy: r.name, activatedAt: null, activatedBy: null
+      };
+      qrCodes.push(c);
+      made.push(c);
+    }
+    return { made: made, batch: made[0].batch };
+  }
+
+  /* ---------------- التسجيل الأولي ---------------- */
+  function registerDevice(codeStr, form) {
+    const c = qrCodes.find((x) => x.code === codeStr);
+    if (!c) return { error: 'الكود غير موجود' };
+    if (c.status === 'active') return { error: 'هذا الكود مرتبط بجهاز بالفعل' };
+    if (c.status === 'disabled') return { error: 'هذا الكود معطّل' };
+    if (!canRegister(c)) return { error: 'غير مصرح بتسجيل جهاز في هذا المبنى' };
+    const id = c.equipmentId;
+    const dev = {
+      id: id, type: form.type || 'Computer', typeAr: form.type === 'Printer' ? 'طابعة' : form.type === 'Projector' ? 'جهاز عرض' : 'كمبيوتر',
+      specs: { cpu: form.cpu || '—', ram: form.ram || '—', disk: form.disk || '—', os: form.os || '—' },
+      building: c.building, floor: form.floor, lab: form.lab, labFull: c.building + '-' + form.floor + '-' + form.lab,
+      seat: 'PC' + (DB.devices.filter((d) => d.labFull === c.building + '-' + form.floor + '-' + form.lab).length + 1),
+      status: 'working', registered: iso(new Date()), qr: c.code,
+      manufacturer: form.manufacturer || '—', model: form.model || '—', serial: form.serial || '—',
+      name: form.name || 'جهاز جديد', notes: form.notes || '', registeredBy: form.person || roleOf().name,
+      audit: [{ at: iso(new Date()), who: form.person || roleOf().name, role: roleOf().name, field: 'التسجيل الأولي', from: '—', to: id, reason: 'تسجيل أول مرة من كود QR' }],
+      replacedFrom: null, replacedBy: null,
+      tickets: [], repairs: [], openTickets: [], totalCost: 0, transfers: []
+    };
+    DB.devices.push(dev);
+    DB.devMap[id] = dev;
+    c.status = 'active'; c.deviceId = id; c.floor = form.floor; c.lab = form.lab;
+    c.activatedAt = iso(new Date()); c.activatedBy = form.person || roleOf().name;
+    return { device: dev, code: c };
+  }
+
+  /* ---------------- تعديل البيانات الأساسية ---------------- */
+  const EDIT_FIELDS = [['name', 'اسم الجهاز'], ['manufacturer', 'المصنع'], ['model', 'الموديل'], ['serial', 'السيريال'],
+    ['cpu', 'المعالج'], ['ram', 'الذاكرة'], ['disk', 'التخزين'], ['os', 'نظام التشغيل'], ['notes', 'ملاحظات']];
+
+  function editDevice(id, changes, reason) {
+    const d = DB.devMap[id];
+    if (!d) return { error: 'الجهاز غير موجود' };
+    if (!canEditDevice(d)) return { error: 'غير مصرح: تعديل البيانات الأساسية لإدارة المبنى المسؤولة فقط' };
+    const now = iso(new Date());
+    let n = 0;
+    Object.keys(changes).forEach((k) => {
+      const old = k === 'cpu' || k === 'ram' || k === 'disk' || k === 'os' ? d.specs[k] : d[k];
+      const val = changes[k];
+      if (val == null || val === old) return;
+      if (k === 'cpu' || k === 'ram' || k === 'disk' || k === 'os') d.specs[k] = val; else d[k] = val;
+      d.audit.push({ at: now, who: roleOf().name, role: roleOf().name, field: EDIT_FIELDS.find((f) => f[0] === k)[1], from: old || '—', to: val, reason: reason || '—' });
+      n++;
+    });
+    return { changed: n };
+  }
+
+  function transferDevice(id, floor, lab, reason) {
+    const d = DB.devMap[id];
+    if (!d) return { error: 'الجهاز غير موجود' };
+    if (!canEditDevice(d)) return { error: 'غير مصرح بنقل هذا الجهاز' };
+    const from = d.labFull;
+    d.floor = floor; d.lab = lab; d.labFull = d.building + '-' + floor + '-' + lab;
+    const rec = { deviceId: id, at: iso(new Date()), from: from, to: d.labFull, by: roleOf().name };
+    DB.transfers.unshift(rec);
+    d.transfers.unshift(rec);
+    d.audit.push({ at: rec.at, who: roleOf().name, role: roleOf().name, field: 'الموقع', from: from, to: d.labFull, reason: reason || 'نقل بين المعامل — الكود لم يتغيّر' });
+    return { transfer: rec };
+  }
+
+  /* ---------------- تحليل الإصلاح مقابل الاستبدال ---------------- */
+  const REPLACE_COST = 12000; // ج.م تقديري لجهاز جديد بنفس المواصفات
+  function analyze(id) {
+    const d = DB.devMap[id];
+    if (!d) return null;
+    const tickets = d.tickets || [];
+    const repairs = d.repairs || [];
+    const ageDays = Math.max(1, (NOW - new Date(d.registered)) / day);
+    const ageYears = ageDays / 365;
+    const faults = tickets.length;
+    const freq = faults / Math.max(0.5, ageYears);
+    const totalCost = repairs.reduce((s, t) => s + (t.cost || 0), 0);
+    const open = tickets.filter((t) => t.step < 10);
+    const currentRepair = open.reduce((s, t) => s + (t.cost || 260), 0) || 260;
+    const partsCost = repairs.reduce((s, t) => s + (t.parts || []).length * 120, 0);
+    const downtime = repairs.reduce((s, t) => {
+      const a = t.times.started || t.times.created, b = t.times.completed || t.times.created;
+      return s + Math.max(0, (new Date(b) - new Date(a)) / 3600000);
+    }, 0);
+    const sameFault = {};
+    tickets.forEach((t) => { sameFault[t.description] = (sameFault[t.description] || 0) + 1; });
+    const repeated = Object.values(sameFault).filter((v) => v > 1).length;
+    const cond = d.status === 'out' ? 'سيئة' : d.status === 'faulty' ? 'ضعيفة' : d.status === 'maintenance' ? 'متوسطة' : 'جيدة';
+    const ratio = (totalCost + currentRepair) / REPLACE_COST;
+    const reasons = [];
+    let score = 0;
+    if (ageYears >= 4) { score += 2; reasons.push('عمر الجهاز ' + ageYears.toFixed(1) + ' سنة (أطول من العمر التشغيلي المعتاد 4 سنوات)'); }
+    if (faults >= 3) { score += 2; reasons.push('تكرر الأعطال: ' + faults + ' بلاغات مسجلة'); }
+    if (repeated > 0) { score += 1; reasons.push('عطل متكرر بنفس الوصف (' + repeated + ' نوع)'); }
+    if (ratio >= 0.55) { score += 2; reasons.push('إجمالي تكاليف الصيانة + الإصلاح الحالي = ' + (totalCost + currentRepair) + ' ج.م (' + Math.round(ratio * 100) + '% من تكلفة الاستبدال)'); }
+    if (cond === 'سيئة' || cond === 'ضعيفة') { score += 1; reasons.push('الحالة الفنية الحالية: ' + cond); }
+    if (downtime >= 72) { score += 1; reasons.push('زمن توقف تراكمي ' + Math.round(downtime) + ' ساعة'); }
+    const recommendation = score >= 4 ? 'replace' : 'repair';
+    if (recommendation === 'repair') {
+      reasons.length = 0;
+      reasons.push('عمر الجهاز ' + ageYears.toFixed(1) + ' سنة وتاريخ الأعطال محدود (' + faults + ' بلاغ)');
+      reasons.push('تكاليف الصيانة السابقة ' + totalCost + ' ج.م مقابل استبدال بتكلفة ' + REPLACE_COST + ' ج.م');
+      reasons.push('الحالة الفنية: ' + cond + ' — الإصلاح الحالي ' + currentRepair + ' ج.م');
+    }
+    return {
+      device: d, ageYears: ageYears, faults: faults, repairs: repairs.length, freq: freq,
+      totalCost: totalCost, currentRepair: currentRepair, partsCost: partsCost, downtime: downtime,
+      condition: cond, replaceCost: REPLACE_COST, repeated: repeated, score: score,
+      ratio: ratio, recommendation: recommendation, reasons: reasons, history: repairs.slice(0, 6)
+    };
+  }
+
+  function decide(id, decision, justification) {
+    const d = DB.devMap[id];
+    if (!d) return { error: 'الجهاز غير موجود' };
+    if (!canDecide(d)) return { error: 'غير مصرح: القرار النهائي للإدارة المسؤولة فقط' };
+    const a = analyze(id);
+    const rec = {
+      deviceId: id, at: iso(new Date()), by: roleOf().name, role: roleOf().name,
+      decision: decision, recommended: a.recommendation, justification: justification || '',
+      overridden: decision !== a.recommendation, newDeviceId: null
+    };
+    if (decision === 'replace') {
+      const newId = nextEquipmentId();
+      const nd = {
+        id: newId, type: d.type, typeAr: d.typeAr, specs: Object.assign({}, d.specs),
+        building: d.building, floor: d.floor, lab: d.lab, labFull: d.labFull, seat: d.seat + '-N',
+        status: 'working', registered: iso(new Date()), qr: '',
+        manufacturer: d.manufacturer, model: d.model, serial: 'SN' + Math.floor(Math.random() * 900000 + 100000),
+        name: d.name + ' (بديل)', notes: 'بديل للجهاز ' + d.id, registeredBy: roleOf().name,
+        audit: [{ at: iso(new Date()), who: roleOf().name, role: roleOf().name, field: 'تسجيل بديل', from: d.id, to: newId, reason: 'قرار استبدال معتمد' }],
+        replacedFrom: d.id, replacedBy: null, tickets: [], repairs: [], openTickets: [], totalCost: 0, transfers: []
+      };
+      DB.devices.push(nd);
+      DB.devMap[newId] = nd;
+      const code = nextCode(d.building);
+      qrCodes.push({
+        code: code, equipmentId: newId, building: d.building, floor: d.floor, lab: d.lab,
+        status: 'active', deviceId: newId, batch: 'BATCH-REPLACE',
+        createdAt: iso(new Date()), createdBy: roleOf().name, activatedAt: iso(new Date()), activatedBy: roleOf().name
+      });
+      nd.qr = code;
+      d.status = 'replaced';
+      d.replacedBy = newId;
+      rec.newDeviceId = newId;
+      rec.newQr = code;
+    } else {
+      d.status = d.status === 'replaced' ? d.status : 'maintenance';
+    }
+    d.audit.push({ at: rec.at, who: rec.by, role: rec.role, field: 'قرار الإصلاح/الاستبدال', from: a.recommendation === 'replace' ? 'ترشيح استبدال' : 'ترشيح إصلاح', to: decision === 'replace' ? 'استبدال' : 'إصلاح', reason: rec.justification });
+    decisions.unshift(rec);
+    return { record: rec };
+  }
+
+  DB.qrCodes = qrCodes;
+  DB.QR_STATUS = QR_STATUS;
+  DB.decisions = decisions;
+  DB.canQr = canQr;
+  DB.canEditDevice = canEditDevice;
+  DB.canDecide = canDecide;
+  DB.canRegister = canRegister;
+  DB.generateBatch = generateBatch;
+  DB.registerDevice = registerDevice;
+  DB.editDevice = editDevice;
+  DB.transferDevice = transferDevice;
+  DB.analyze = analyze;
+  DB.decide = decide;
+  DB.EDIT_FIELDS = EDIT_FIELDS;
+})();
+
+/* ===== رِفد — واجهات QR والتسجيل الأولي وقرار الإصلاح/الاستبدال ===== */
+(function () {
+  'use strict';
+  const DB = window.DB, A = window.A;
+  const esc = A.esc;
+  const st = (s) => DB.QR_STATUS[s] || DB.QR_STATUS.generated;
+
+  /* ---------- لوحة إدارة أكواد QR ---------- */
+  A.views['assets:qr'] = function () {
+    const r = A.role();
+    const codes = DB.qrCodes.filter((c) => !r.scope || c.building === r.scope);
+    const count = (s) => codes.filter((c) => c.status === s).length;
+    const canGen = r.key === 'uni' || r.key === 'e1' || r.key === 'e2';
+    const bSel = DB.state.qrBuilding || r.scope || 'E1';
+    const rows = codes.slice().reverse().slice(0, 60).map((c) => {
+      const d = c.deviceId ? DB.devMap[c.deviceId] : null;
+      return '<tr><td class="a-ltr"><b>' + c.code + '</b></td><td class="a-ltr">' + c.equipmentId + '</td>' +
+        '<td>' + c.building + (c.floor ? ' · ' + c.floor + ' · ' + c.lab : '') + '</td>' +
+        '<td><span class="status ' + st(c.status).cls + '">' + st(c.status).ar + '</span></td>' +
+        '<td>' + esc(c.batch) + '</td><td class="a-ltr">' + DB.stamp(c.createdAt) + '</td>' +
+        '<td>' + (d ? '<button class="more" data-act="device" data-id="' + d.id + '">صفحة الجهاز</button>' :
+          (c.status === 'disabled' ? '—' : '<button class="more" data-act="qrRegister" data-code="' + c.code + '">تسجيل الجهاز</button>')) +
+        ' · <button class="more" data-act="qrLabel" data-code="' + c.code + '">طباعة</button>' +
+        (c.status !== 'active' && c.status !== 'disabled' ? ' · <button class="more" data-act="qrDisable" data-code="' + c.code + '" style="color:#d36167">تعطيل</button>' : '') +
+        '</td></tr>';
+    }).join('');
+
+    return '<div class="role-note">' + esc(r.name) + ' — ' + (canGen ? 'توليد وإدارة أكواد QR ' + (r.scope ? 'لمبنى ' + r.scope + ' فقط' : 'لكل المباني (إشراف الجامعة)') : 'عرض فقط — التوليد من اختصاص إدارة المبنى.') + '</div>' +
+      A.kpiCards([['إجمالي الأكواد', codes.length], ['Generated / Not Activated', count('generated'), '#6381d4'],
+        ['Pending Registration', count('pending'), '#c78725'], ['Active / Linked', count('active'), '#0e9b8e'],
+        ['Disabled', count('disabled'), '#d36167']]) +
+      (canGen ? '<div class="panel" style="margin:16px 0"><div class="panel-head"><div><h3>Batch QR Generation</h3><p>الكود يُخزَّن فورًا بحالة «غير مفعّل» قبل ربطه بأي جهاز.</p></div></div>' +
+        '<div class="a-formgrid">' +
+        '<div class="field"><label>المبنى</label><select id="qrB" data-act="qrBuilding">' +
+        (r.scope ? '<option value="' + r.scope + '">مبنى ' + r.scope + '</option>' : DB.BUILDINGS.map((b) => '<option value="' + b.code + '"' + (bSel === b.code ? ' selected' : '') + '>' + b.name + '</option>').join('')) +
+        '</select></div>' +
+        '<div class="field"><label>الدور</label><select id="qrF"><option value="FR">FR</option><option value="SD">SD</option><option value="TD">TD</option></select></div>' +
+        '<div class="field"><label>المعمل</label><select id="qrL">' + ['LAB01', 'LAB02', 'LAB03', 'LAB04', 'LAB05', 'LAB06', 'LAB07', 'LAB08'].map((l) => '<option>' + l + '</option>').join('') + '</select></div>' +
+        '<div class="field"><label>عدد الأكواد</label><input id="qrQty" type="number" min="1" max="60" value="10"></div>' +
+        '</div><div class="a-actions-col" style="margin-top:6px"><button class="btn btn-primary" data-act="qrGenerate">توليد الدفعة</button></div></div>' : '') +
+      '<div class="wide-panel"><div class="panel-head" style="padding:0 0 12px"><div><h3>QR Code Activation Status</h3><p>' + codes.length + ' كودًا في نطاقك</p></div>' +
+      '<button class="more" data-act="qrPrintBatch">طباعة كل الأكواد غير المفعّلة</button></div>' +
+      '<table class="table"><thead><tr><th>الكود</th><th>Equipment ID</th><th>الموقع</th><th>الحالة</th><th>الدفعة</th><th>تاريخ التوليد</th><th>إجراءات</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div>';
+  };
+
+  A.actions.qrBuilding = () => {};
+  document.addEventListener('change', (e) => { if (e.target.id === 'qrB') DB.state.qrBuilding = e.target.value; });
+
+  A.actions.qrGenerate = () => {
+    const g = (id) => ((document.getElementById(id) || {}).value || '');
+    const res = DB.generateBatch({ building: g('qrB'), floor: g('qrF'), lab: g('qrL'), qty: g('qrQty') });
+    if (res.error) { A.toast(res.error, true); return; }
+    A.toast('تم توليد ' + res.made.length + ' كودًا في الدفعة ' + res.batch);
+    A.renderPage('assets');
+    A.printLabels(res.made);
+  };
+
+  /* ---------- Printable QR Labels ---------- */
+  A.printLabels = function (codes) {
+    const labels = codes.map((c) =>
+      '<div class="a-label"><div class="a-label-qr"></div><div class="a-label-txt"><b>' + c.code + '</b>' +
+      '<small>' + c.equipmentId + '</small><small>' + c.building + (c.lab ? ' · ' + c.lab : '') + '</small>' +
+      '<span>رِفد — مسح الكود يفتح صفحة الجهاز</span></div></div>').join('');
+    A.openOverlay('labelsPage',
+      '<div class="a-page-head"><button class="a-back" data-act="closeOverlay" data-target="labelsPage">→</button>' +
+      '<div style="flex:1"><b class="a-pagetitle">Printable QR Labels</b><small class="a-pagesub">' + codes.length + ' ملصق جاهز للطباعة</small></div>' +
+      '<button class="btn btn-primary" data-act="printNow">طباعة</button></div>' +
+      '<div class="a-page-body"><div class="a-labels">' + labels + '</div></div>');
+  };
+  A.actions.printNow = () => window.print();
+  A.actions.qrLabel = (d) => {
+    const c = DB.qrCodes.find((x) => x.code === d.code);
+    if (c) A.printLabels([c]);
+  };
+  A.actions.qrPrintBatch = () => {
+    const r = A.role();
+    const list = DB.qrCodes.filter((c) => (!r.scope || c.building === r.scope) && c.status !== 'active' && c.status !== 'disabled');
+    if (!list.length) { A.toast('لا توجد أكواد غير مفعّلة للطباعة', true); return; }
+    A.printLabels(list);
+  };
+  A.actions.qrDisable = (d) => {
+    const c = DB.qrCodes.find((x) => x.code === d.code);
+    if (!c) return;
+    if (!DB.canQr(c.building)) { A.toast('غير مصرح بتعطيل كود في هذا المبنى', true); return; }
+    c.status = 'disabled';
+    A.toast('تم تعطيل الكود ' + c.code);
+    A.renderPage('assets');
+  };
+
+  /* ---------- First-Time Device Registration ---------- */
+  A.actions.qrRegister = (d) => A.openRegister(d.code);
+  A.openRegister = function (codeStr) {
+    const c = DB.qrCodes.find((x) => x.code === codeStr);
+    if (!c) return;
+    if (c.status === 'active') { A.openDevice(c.deviceId, 'info'); return; }
+    if (c.status === 'disabled') { A.toast('هذا الكود معطّل', true); return; }
+    const labs = ['LAB01', 'LAB02', 'LAB03', 'LAB04', 'LAB05', 'LAB06', 'LAB07', 'LAB08'];
+    A.openOverlay('regPage',
+      '<div class="a-page-head"><button class="a-back" data-act="closeOverlay" data-target="regPage">→</button>' +
+      '<div style="flex:1"><b class="a-pagetitle">التسجيل الأول للجهاز</b><small class="a-pagesub">' + c.code + ' · ' + c.equipmentId + ' · مبنى ' + c.building + '</small></div></div>' +
+      '<div class="a-page-body"><div class="panel"><div class="panel-head"><div><h3>بيانات الجهاز</h3>' +
+      '<p>المبنى محدد تلقائيًا من الكود ولا يمكن تغييره — البيانات تُقفل بعد الإرسال.</p></div></div>' +
+      '<div class="a-formgrid">' +
+      '<div class="field"><label>Equipment Type</label><select id="rgType"><option>Computer</option><option>Printer</option><option>Projector</option><option>Laboratory Equipment</option><option>Network Device</option></select></div>' +
+      '<div class="field"><label>Device Name</label><input id="rgName" placeholder="حاسب مكتبي Dell"></div>' +
+      '<div class="field"><label>Manufacturer</label><input id="rgMaker" placeholder="Dell"></div>' +
+      '<div class="field"><label>Model</label><input id="rgModel" placeholder="OptiPlex 7010"></div>' +
+      '<div class="field"><label>Serial Number</label><input id="rgSerial" placeholder="SN..."></div>' +
+      '<div class="field"><label>Building</label><input value="' + c.building + '" disabled></div>' +
+      '<div class="field"><label>Floor</label><select id="rgFloor"><option>FR</option><option>SD</option><option>TD</option></select></div>' +
+      '<div class="field"><label>Lab</label><select id="rgLab">' + labs.map((l) => '<option>' + l + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>Processor</label><input id="rgCpu" placeholder="Intel Core i5"></div>' +
+      '<div class="field"><label>RAM</label><input id="rgRam" placeholder="16 GB"></div>' +
+      '<div class="field"><label>Storage</label><input id="rgDisk" placeholder="512 GB SSD"></div>' +
+      '<div class="field"><label>OS</label><input id="rgOs" placeholder="Windows 11 Pro"></div>' +
+      '</div>' +
+      '<div class="field"><label>Additional Notes</label><textarea id="rgNotes" placeholder="ملاحظات"></textarea></div>' +
+      '<div class="field"><label>Registration Person</label><input id="rgPerson" value="' + esc(A.role().name) + '"></div>' +
+      '<div class="a-note">بعد الإرسال: الكود يصبح Active، وEquipment ID يتقفل على الجهاز، وتُسجَّل التوقيتات والمستخدم آليًا.</div>' +
+      '<div class="a-actions-col" style="margin-top:12px"><button class="btn btn-primary" data-act="regSubmitDevice" data-code="' + c.code + '">تسجيل الجهاز وتفعيل الكود</button></div>' +
+      '</div></div>');
+  };
+  A.actions.regSubmitDevice = (d) => {
+    const g = (id) => ((document.getElementById(id) || {}).value || '').trim();
+    if (!g('rgName') || !g('rgSerial')) { A.toast('اسم الجهاز والسيريال مطلوبان', true); return; }
+    const res = DB.registerDevice(d.code, {
+      type: g('rgType'), name: g('rgName'), manufacturer: g('rgMaker'), model: g('rgModel'),
+      serial: g('rgSerial'), floor: g('rgFloor'), lab: g('rgLab'),
+      cpu: g('rgCpu'), ram: g('rgRam'), disk: g('rgDisk'), os: g('rgOs'),
+      notes: g('rgNotes'), person: g('rgPerson')
+    });
+    if (res.error) { A.toast(res.error, true); return; }
+    A.closeAll();
+    A.toast('تم تسجيل الجهاز وتفعيل الكود ' + d.code);
+    A.renderPage('assets');
+    A.openDevice(res.device.id, 'info');
+  };
+
+  /* ---------- تعديل بيانات الجهاز ---------- */
+  A.openEditDevice = function (id) {
+    const d = DB.devMap[id];
+    if (!d) return;
+    if (!DB.canEditDevice(d)) { A.toast('غير مصرح: التعديل لإدارة المبنى المسؤولة فقط', true); return; }
+    const f = (k, label, val) => '<div class="field"><label>' + label + '</label><input id="ed_' + k + '" value="' + esc(val || '') + '"></div>';
+    A.openOverlay('editPage',
+      '<div class="a-page-head"><button class="a-back" data-act="closeOverlay" data-target="editPage">→</button>' +
+      '<div style="flex:1"><b class="a-pagetitle">تعديل بيانات الجهاز — ' + d.id + '</b><small class="a-pagesub">كل تعديل يُسجَّل في Audit Trail بالقيمة القديمة والجديدة</small></div></div>' +
+      '<div class="a-page-body"><div class="panel"><div class="a-formgrid">' +
+      f('name', 'اسم الجهاز', d.name) + f('manufacturer', 'المصنع', d.manufacturer) + f('model', 'الموديل', d.model) +
+      f('serial', 'السيريال', d.serial) + f('cpu', 'المعالج', d.specs.cpu) + f('ram', 'الذاكرة', d.specs.ram) +
+      f('disk', 'التخزين', d.specs.disk) + f('os', 'نظام التشغيل', d.specs.os) +
+      '</div><div class="field"><label>ملاحظات</label><textarea id="ed_notes">' + esc(d.notes || '') + '</textarea></div>' +
+      '<div class="field"><label>سبب التعديل (يُسجَّل في Audit Trail)</label><input id="ed_reason" placeholder="مثال: تحديث الذاكرة بعد ترقية"></div>' +
+      '<div class="a-note">البيانات الأساسية لا تُعدَّل من صفحة QR العامة. قسم الصيانة يعدّل سجلات الصيانة فقط (تشخيص، إصلاح، قطع غيار، تكاليف، حالة الجهاز).</div>' +
+      '<div class="a-actions-col" style="margin-top:12px"><button class="btn btn-primary" data-act="editSubmit" data-id="' + d.id + '">حفظ التعديلات</button></div>' +
+      '</div></div>');
+  };
+  A.actions.editDevice = (d) => A.openEditDevice(d.id);
+  A.actions.editSubmit = (d) => {
+    const g = (id) => ((document.getElementById(id) || {}).value || '').trim();
+    const res = DB.editDevice(d.id, {
+      name: g('ed_name'), manufacturer: g('ed_manufacturer'), model: g('ed_model'), serial: g('ed_serial'),
+      cpu: g('ed_cpu'), ram: g('ed_ram'), disk: g('ed_disk'), os: g('ed_os'), notes: g('ed_notes')
+    }, g('ed_reason'));
+    if (res.error) { A.toast(res.error, true); return; }
+    A.closeAll();
+    A.toast(res.changed ? 'تم حفظ ' + res.changed + ' تعديلًا في Audit Trail' : 'لا تغييرات');
+    A.openDevice(d.id, 'info');
+  };
+
+  /* ---------- نقل الجهاز ---------- */
+  A.openTransfer = function (id) {
+    const d = DB.devMap[id];
+    if (!d) return;
+    if (!DB.canEditDevice(d)) { A.toast('غير مصرح بنقل هذا الجهاز', true); return; }
+    A.openOverlay('transferPage',
+      '<div class="a-page-head"><button class="a-back" data-act="closeOverlay" data-target="transferPage">→</button>' +
+      '<div style="flex:1"><b class="a-pagetitle">نقل الجهاز — ' + d.id + '</b><small class="a-pagesub">الكود والتاريخ لا يتغيّران — الموقع فقط</small></div></div>' +
+      '<div class="a-page-body"><div class="panel"><div class="a-formgrid">' +
+      '<div class="field"><label>الدور</label><select id="trFloor"><option>FR</option><option>SD</option><option>TD</option></select></div>' +
+      '<div class="field"><label>المعمل</label><select id="trLab">' + ['LAB01', 'LAB02', 'LAB03', 'LAB04', 'LAB05', 'LAB06', 'LAB07', 'LAB08'].map((l) => '<option>' + l + '</option>').join('') + '</select></div>' +
+      '</div><div class="field"><label>سبب النقل</label><input id="trReason" placeholder="مثال: إعادة توزيع أجهزة المعمل"></div>' +
+      '<div class="a-actions-col" style="margin-top:10px"><button class="btn btn-primary" data-act="transferSubmit" data-id="' + d.id + '">تنفيذ النقل</button></div>' +
+      '</div></div>');
+  };
+  A.actions.transfer = (d) => A.openTransfer(d.id);
+  A.actions.transferSubmit = (d) => {
+    const g = (id) => ((document.getElementById(id) || {}).value || '');
+    const res = DB.transferDevice(d.id, g('trFloor'), g('trLab'), g('trReason'));
+    if (res.error) { A.toast(res.error, true); return; }
+    A.closeAll(); A.toast('تم نقل الجهاز مع الاحتفاظ بالكود والتاريخ');
+    A.openDevice(d.id, 'timeline');
+  };
+
+  /* ---------- Repair vs Replace ---------- */
+  A.decideTab = function (d) {
+    const a = DB.analyze(d.id);
+    const dec = DB.decisions.find((x) => x.deviceId === d.id);
+    const canD = DB.canDecide(d);
+    const recCls = a.recommendation === 'replace' ? 's-bad' : 's-good';
+    const recAr = a.recommendation === 'replace' ? 'ترشيح: استبدال الجهاز' : 'ترشيح: إصلاح الجهاز';
+    const cmp = '<div class="a-kv">' +
+      '<div class="a-kv-row"><span>عمر الجهاز</span><b>' + a.ageYears.toFixed(1) + ' سنة</b></div>' +
+      '<div class="a-kv-row"><span>عدد الأعطال السابقة</span><b>' + a.faults + '</b></div>' +
+      '<div class="a-kv-row"><span>أعطال متكررة بنفس الوصف</span><b>' + a.repeated + '</b></div>' +
+      '<div class="a-kv-row"><span>تكاليف الصيانة السابقة</span><b>' + a.totalCost + ' ج.م</b></div>' +
+      '<div class="a-kv-row"><span>تكلفة الإصلاح الحالي (تقديرية)</span><b>' + a.currentRepair + ' ج.م</b></div>' +
+      '<div class="a-kv-row"><span>تكلفة قطع الغيار التراكمية</span><b>' + a.partsCost + ' ج.م</b></div>' +
+      '<div class="a-kv-row"><span>زمن التوقف التراكمي</span><b>' + Math.round(a.downtime) + ' ساعة</b></div>' +
+      '<div class="a-kv-row"><span>الحالة الفنية</span><b>' + a.condition + '</b></div>' +
+      '<div class="a-kv-row"><span>تكلفة الاستبدال التقديرية</span><b>' + a.replaceCost + ' ج.م</b></div>' +
+      '<div class="a-kv-row"><span>مقارنة: إصلاح + تاريخ / استبدال</span><b>' + Math.round(a.ratio * 100) + '%</b></div>' +
+      '</div>';
+    return '<div class="a-cards2">' +
+      '<div class="panel"><div class="panel-head"><div><h3>Repair vs Replace — التحليل</h3><p>مؤشرات مبنية على سجلات الجهاز الفعلية</p></div>' +
+      '<span class="status ' + recCls + '">' + recAr + '</span></div>' + cmp +
+      '<div class="a-note" style="margin-top:12px"><b>الأسباب:</b><br>' + a.reasons.map((x) => '• ' + esc(x)).join('<br>') + '</div></div>' +
+      '<div class="panel"><div class="panel-head"><div><h3>سجلات الصيانة ذات الصلة</h3><p>آخر عمليات الإصلاح والتكاليف</p></div></div>' +
+      (a.history.length ? '<div class="wide-panel" style="border:0;padding:0"><table class="table"><thead><tr><th>البلاغ</th><th>الوصف</th><th>الإجراء</th><th>التكلفة</th><th>التاريخ</th></tr></thead><tbody>' +
+        a.history.map((t) => '<tr><td>' + t.id + '</td><td>' + esc(t.description) + '</td><td>' + esc(t.action || '—') + '</td><td>' + (t.cost || 0) + ' ج.م</td><td class="a-ltr">' + DB.stamp(t.times.completed || t.times.created) + '</td></tr>').join('') +
+        '</tbody></table></div>' : '<div class="emptyhint">لا توجد إصلاحات سابقة — المؤشرات مبنية على البيانات الحالية.</div>') +
+      (dec ? '<div class="a-note" style="margin-top:12px"><b>القرار المسجل:</b> ' + (dec.decision === 'replace' ? 'استبدال' : 'إصلاح') +
+        ' — بواسطة ' + esc(dec.by) + ' في <span class="a-ltr">' + DB.stamp(dec.at) + '</span>' +
+        (dec.overridden ? ' <span class="status s-warn">مخالف للترشيح</span>' : ' <span class="status s-good">مطابق للترشيح</span>') +
+        (dec.newDeviceId ? '<br>الجهاز البديل: ' + dec.newDeviceId + ' · كود QR: ' + dec.newQr : '') +
+        '<br>المبرر: ' + esc(dec.justification || '—') + '</div>' : '') +
+      '<div class="a-actions-col" style="margin-top:12px">' +
+      (canD ? '<button class="btn btn-primary" data-act="decideOpen" data-id="' + d.id + '">فتح نموذج القرار النهائي</button>'
+        : '<div class="a-note">القرار النهائي من اختصاص الإدارة المسؤولة — لا يصدر تلقائيًا من النظام.</div>') +
+      '</div></div></div>';
+  };
+
+  A.actions.decideOpen = (d) => {
+    const dev = DB.devMap[d.id];
+    const a = DB.analyze(d.id);
+    A.openOverlay('decidePage',
+      '<div class="a-page-head"><button class="a-back" data-act="closeOverlay" data-target="decidePage">→</button>' +
+      '<div style="flex:1"><b class="a-pagetitle">Repair / Replacement Decision Approval</b><small class="a-pagesub">' + dev.id + ' — الترشيح الحالي: ' + (a.recommendation === 'replace' ? 'استبدال' : 'إصلاح') + '</small></div></div>' +
+      '<div class="a-page-body"><div class="panel">' +
+      '<div class="field"><label>القرار النهائي</label><select id="dcDecision"><option value="repair"' + (a.recommendation === 'repair' ? ' selected' : '') + '>إصلاح الجهاز</option><option value="replace"' + (a.recommendation === 'replace' ? ' selected' : '') + '>استبدال الجهاز</option></select></div>' +
+      '<div class="field"><label>مبرر القرار (إلزامي)</label><textarea id="dcWhy" placeholder="مثال: تكاليف الصيانة تجاوزت 60% من قيمة الاستبدال"></textarea></div>' +
+      '<div class="a-note">يُسجَّل القرار وصاحبه وتاريخه وهل وافق ترشيح النظام أم خالفه. عند الاستبدال: يبقى تاريخ الجهاز القديم كاملًا ويُسجَّل بحالة «مستبدل»، ويُولَّد جهاز جديد بكود وQR جديدين مرتبطين بسجل الاستبدال.</div>' +
+      '<div class="a-actions-col" style="margin-top:12px"><button class="btn btn-primary" data-act="decideSubmit" data-id="' + dev.id + '">اعتماد القرار</button></div>' +
+      '</div></div>');
+  };
+  A.actions.decideSubmit = (d) => {
+    const dec = (document.getElementById('dcDecision') || {}).value;
+    const why = ((document.getElementById('dcWhy') || {}).value || '').trim();
+    if (!why) { A.toast('اكتب مبرر القرار', true); return; }
+    const res = DB.decide(d.id, dec, why);
+    if (res.error) { A.toast(res.error, true); return; }
+    A.closeAll();
+    A.toast(dec === 'replace' ? 'تم اعتماد الاستبدال وإنشاء جهاز بديل' : 'تم اعتماد قرار الإصلاح');
+    A.openDevice(res.record.newDeviceId || d.id, 'decide');
+  };
+
+  /* ---------- بوابة QR: التوجيه حسب حالة الكود ---------- */
+  A.actions.qrOpen = () => {
+    const v = ((document.getElementById('qrDeviceId') || {}).value || '').trim().toUpperCase();
+    if (!v) { A.toast('أدخل كود الجهاز أو كود QR', true); return; }
+    const dev = DB.devMap[v];
+    if (dev) { A.openDevice(v, 'info'); return; }
+    const code = DB.qrCodes.find((c) => c.code === v);
+    if (code) {
+      if (code.status === 'active' && code.deviceId) { A.openDevice(code.deviceId, 'info'); return; }
+      if (code.status === 'disabled') { A.toast('هذا الكود معطّل', true); return; }
+      A.openRegister(code.code);
+      return;
+    }
+    A.toast('لا يوجد جهاز أو كود بهذا الرقم', true);
+  };
 })();
 
 </script></body></html>
